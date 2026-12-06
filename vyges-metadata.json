@@ -14,7 +14,7 @@
     "digital"
   ],
   "created": "2026-03-28T01:51:59Z",
-  "updated": "2026-06-09T21:37:17Z",
+  "updated": "2026-12-06T22:09:23Z",
   "source": {
     "type": "git",
     "url": "https://github.com/vyges/vyges-rv-plic-lite",
@@ -43,7 +43,8 @@
       "signals": [
         {
           "name": "clk_i",
-          "direction": "input"
+          "direction": "input",
+          "width": 1
         }
       ]
     },
@@ -57,7 +58,8 @@
       "signals": [
         {
           "name": "rst_ni",
-          "direction": "input"
+          "direction": "input",
+          "width": 1
         }
       ]
     },
@@ -66,20 +68,22 @@
       "direction": "slave",
       "protocol": "TL-UL",
       "port": "tl_i",
-      "width": 1,
+      "width": 109,
       "description": "TL-UL host-to-device interface",
       "signals": [
         {
           "name": "tl_i",
           "direction": "input",
           "type": "bus",
-          "description": "TL-UL host-to-device (tl_h2d_t struct)"
+          "description": "TL-UL host-to-device (tl_h2d_t struct)",
+          "width": 109
         },
         {
           "name": "tl_o",
           "direction": "output",
           "type": "bus",
-          "description": "TL-UL device-to-host (tl_d2h_t struct)"
+          "description": "TL-UL device-to-host (tl_d2h_t struct)",
+          "width": 66
         }
       ],
       "protocol_level": "baseline"
