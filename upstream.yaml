@@ -3,7 +3,7 @@ upstream:
   type: "standalone"
   repo: https://github.com/vyges/vyges-rv-plic-lite
   branch: main
-  commit: fbb9c648adc6f9090de3efaf586b88e1c3313c94
+  commit: b341aee122e19ab25d423db8c9101b5d08785dff
   extracted_at: "2026-03-28T01:51:07Z"
 import:
   rtl:
