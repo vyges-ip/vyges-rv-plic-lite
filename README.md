@@ -5,7 +5,7 @@ Vyges-original IP, no OpenTitan RACL or lifecycle dependencies.
 
 ## Features
 
-- Up to 31 external interrupt sources, IDs 1 to `NUM_SOURCES`-1 (ID 0 means no interrupt and never fires)
+- Up to 63 external interrupt sources, IDs 1 to `NUM_SOURCES`-1 (ID 0 means no interrupt and never fires)
 - 3-bit priority per source (0 = disabled, 7 = highest)
 - Priority threshold register
 - Interrupt pending (RO) and enable (RW) bitmaps
@@ -18,16 +18,23 @@ Vyges-original IP, no OpenTitan RACL or lifecycle dependencies.
 | Offset        | Name             | Access | Description                                       |
 |---------------|------------------|--------|---------------------------------------------------|
 | 0x000 - 0x07C | PRIO[0..31]     | RW     | 3-bit priority for each source (one word each); registers at or above NUM_SOURCES read 0 and ignore writes |
-| 0x080         | PENDING          | RO     | 32-bit pending interrupt bitmap                   |
-| 0x100         | ENABLE           | RW     | 32-bit interrupt enable bitmap                    |
+| 0x080         | PENDING          | RO     | Pending bitmap, sources 0-31                      |
+| 0x084         | PENDING1         | RO     | Pending bitmap, sources 32-63                     |
+| 0x100         | ENABLE           | RW     | Enable bitmap, sources 0-31                       |
+| 0x104         | ENABLE1          | RW     | Enable bitmap, sources 32-63                      |
 | 0x200         | THRESHOLD        | RW     | 3-bit priority threshold                          |
 | 0x204         | CLAIM_COMPLETE   | RW     | Read = claim (returns source ID), Write = complete |
+| 0x300 - 0x37C | PRIO[32..63]     | RW     | 3-bit priority for sources 32-63 (one word each)  |
+
+With 32 sources or fewer this is the original map: the words for sources 32-63 read 0 and ignore
+writes, and enable bits of sources that do not exist read 0. Firmware written for the 32-source
+map runs unchanged.
 
 ## Parameters
 
 | Parameter    | Default | Range | Description                      |
 |--------------|---------|-------|----------------------------------|
-| NUM_SOURCES  | 32      | 1-32  | Number of interrupt IDs, including reserved ID 0 |
+| NUM_SOURCES  | 32      | 1-64  | Number of interrupt IDs, including reserved ID 0 |
 
 ## Claim/Complete Protocol
 

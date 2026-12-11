@@ -2,8 +2,8 @@
   "$schema": "https://vyges.com/schema/v1/vyges-metadata.schema.json",
   "x-version": "1.0.0",
   "name": "vyges-rv-plic-lite",
-  "version": "0.1.0",
-  "description": "Lightweight RISC-V Platform-Level Interrupt Controller (PLIC) with a native TL-UL slave interface, supporting up to 32 interrupt sources and a single hart target.",
+  "version": "0.2.0",
+  "description": "Lightweight RISC-V Platform-Level Interrupt Controller (PLIC) with a native TL-UL slave interface, supporting up to 64 interrupt sources and a single hart target.",
   "license": "Apache-2.0",
   "maturity": "rtl_verified",
   "target": [
@@ -14,7 +14,7 @@
     "digital"
   ],
   "created": "2026-03-28T01:51:59Z",
-  "updated": "2026-12-06T22:09:23Z",
+  "updated": "2026-12-07T07:14:37Z",
   "source": {
     "type": "git",
     "url": "https://github.com/vyges/vyges-rv-plic-lite",
@@ -93,7 +93,7 @@
       "direction": "input",
       "protocol": "level-sensitive",
       "port": "intr_src_i",
-      "width": 32,
+      "width": "NUM_SOURCES",
       "description": "Interrupt source inputs (active-high, level-sensitive)"
     },
     {
@@ -110,7 +110,7 @@
       "name": "NUM_SOURCES",
       "type": "int",
       "default": 32,
-      "description": "Number of external interrupt sources (1-32)"
+      "description": "Number of interrupt IDs, including reserved ID 0 (1-64)"
     }
   ],
   "registers": [
@@ -118,7 +118,7 @@
       "name": "PRIO_BASE",
       "offset": "0x000",
       "access": "RW",
-      "description": "Priority array (32 sources, 4 bytes each)"
+      "description": "Priority array, sources 0-31 (4 bytes each)"
     },
     {
       "name": "PRIO_END",
@@ -130,13 +130,25 @@
       "name": "PENDING",
       "offset": "0x080",
       "access": "RO",
-      "description": "Pending bits [31:0]"
+      "description": "Pending bits, sources 0-31"
+    },
+    {
+      "name": "PENDING1",
+      "offset": "0x084",
+      "access": "RO",
+      "description": "Pending bits, sources 32-63 (0 when NUM_SOURCES <= 32)"
     },
     {
       "name": "ENABLE",
       "offset": "0x100",
       "access": "RW",
-      "description": "Enable bits [31:0]"
+      "description": "Enable bits, sources 0-31"
+    },
+    {
+      "name": "ENABLE1",
+      "offset": "0x104",
+      "access": "RW",
+      "description": "Enable bits, sources 32-63 (read 0, writes ignored, for sources not implemented)"
     },
     {
       "name": "THRESHOLD",
@@ -149,6 +161,18 @@
       "offset": "0x204",
       "access": "RW",
       "description": "Claim/complete (read claims, write completes)"
+    },
+    {
+      "name": "PRIO_HI_BASE",
+      "offset": "0x300",
+      "access": "RW",
+      "description": "Priority array, sources 32-63 (4 bytes each); slots at or above NUM_SOURCES read 0"
+    },
+    {
+      "name": "PRIO_HI_END",
+      "offset": "0x37C",
+      "access": "RW",
+      "description": "Last priority slot (source 63)"
     }
   ],
   "performance": {},

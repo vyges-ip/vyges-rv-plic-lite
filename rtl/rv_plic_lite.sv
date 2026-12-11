@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // rv_plic_lite — Lightweight RISC-V Platform-Level Interrupt Controller
-// Native TL-UL slave interface, up to 32 sources, single hart target.
+// Native TL-UL slave interface, up to 64 sources, single hart target.
 
 `ifndef RV_PLIC_LITE_SV
 `define RV_PLIC_LITE_SV
@@ -30,10 +30,16 @@ module rv_plic_lite
   // Register map offsets
   // ---------------------------------------------------------------------------
   // 0x000 .. 0x07C  PRIO[0..31]       RW  3-bit priority per source
-  // 0x080           PENDING           RO  32-bit pending bitmap
-  // 0x100           ENABLE            RW  32-bit enable bitmap
+  // 0x080           PENDING           RO  pending bitmap, sources 0..31
+  // 0x084           PENDING1          RO  pending bitmap, sources 32..63
+  // 0x100           ENABLE            RW  enable bitmap, sources 0..31
+  // 0x104           ENABLE1           RW  enable bitmap, sources 32..63
   // 0x200           THRESHOLD         RW  3-bit priority threshold
   // 0x204           CLAIM_COMPLETE    RW  read=claim, write=complete
+  // 0x300 .. 0x37C  PRIO[32..63]      RW  3-bit priority per source
+  //
+  // With 32 sources or fewer the map is the original one: the words added for
+  // sources 32..63 (PENDING1, ENABLE1, PRIO[32..63]) read 0 and ignore writes.
 
   localparam int unsigned ADDR_PRIO_BASE       = 12'h000;
   localparam int unsigned ADDR_PRIO_END        = 12'h07C; // inclusive
@@ -41,17 +47,24 @@ module rv_plic_lite
   localparam int unsigned ADDR_ENABLE          = 12'h100;
   localparam int unsigned ADDR_THRESHOLD       = 12'h200;
   localparam int unsigned ADDR_CLAIM_COMPLETE  = 12'h204;
+  localparam int unsigned ADDR_PRIO_HI_BASE    = 12'h300;
+  localparam int unsigned ADDR_PRIO_HI_END     = 12'h37C; // inclusive
+
+  // A source id: wide enough for NUM_SOURCES-1.
+  localparam int unsigned IdW = (NUM_SOURCES <= 2) ? 1 : $clog2(NUM_SOURCES);
+  // The sources that exist: enable bits outside it read 0 and ignore writes.
+  localparam logic [63:0] SrcMask = (NUM_SOURCES >= 64) ? '1 : ((64'(1) << NUM_SOURCES) - 64'(1));
 
   // ---------------------------------------------------------------------------
   // Registers
   // ---------------------------------------------------------------------------
   logic [2:0]  prio    [NUM_SOURCES];
-  logic [31:0] pending;
-  logic [31:0] enable;
+  logic [63:0] pending;
+  logic [63:0] enable;
   logic [2:0]  threshold;
 
   // Claimed bits — track which sources are currently claimed (in-service).
-  logic [31:0] claimed;
+  logic [63:0] claimed;
 
   // ---------------------------------------------------------------------------
   // Pending logic — a source is pending when its input is asserted and it has
@@ -71,7 +84,7 @@ module rv_plic_lite
   // includes ID 0 as "no interrupt".  Source 0 is excluded from arbitration
   // so that a claim can never return it.
   // ---------------------------------------------------------------------------
-  logic [4:0]  best_id;
+  logic [IdW-1:0] best_id;
   logic [2:0]  best_prio;
   logic        irq_valid;
 
@@ -111,13 +124,13 @@ module rv_plic_lite
   // Tree reduction — level 0 loads (padded) inputs, each subsequent
   // level halves the count by pairwise max selection.
   logic [2:0] tree_prio [LEVELS+1][PADDED];
-  logic [4:0] tree_id   [LEVELS+1][PADDED];
+  logic [IdW-1:0] tree_id [LEVELS+1][PADDED];
 
   always_comb begin
     // Load level 0 — pad slots beyond NUM_SOURCES with prio=0.
     for (int unsigned i = 0; i < PADDED; i++) begin
       tree_prio[0][i] = (i < NUM_SOURCES) ? elig_prio[i] : 3'd0;
-      tree_id[0][i]   = 5'(i);
+      tree_id[0][i]   = IdW'(i);
     end
     // Reduce — pairwise max per level. `>=` keeps the lower-index winner.
     for (int unsigned lvl = 1; lvl <= LEVELS; lvl++) begin
@@ -151,14 +164,14 @@ module rv_plic_lite
   // Cost: +1 cycle latency from a source asserting its IRQ to irq_o going
   // high — same latency OpenTitan ships, irrelevant at SoC scale.
   logic [2:0] tree_best_prio;
-  logic [4:0] tree_best_id;
+  logic [IdW-1:0] tree_best_id;
   assign tree_best_prio = tree_prio[LEVELS][0];
   assign tree_best_id   = tree_id[LEVELS][0];
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
       best_prio <= 3'd0;
-      best_id   <= 5'd0;
+      best_id   <= '0;
     end else begin
       best_prio <= tree_best_prio;
       best_id   <= tree_best_id;
@@ -207,6 +220,10 @@ module rv_plic_lite
   logic [31:0] tl_wmask;
   assign tl_mask  = tl_i.a_mask;
   assign tl_wmask = {{8{tl_mask[3]}}, {8{tl_mask[2]}}, {8{tl_mask[1]}}, {8{tl_mask[0]}}};
+
+  // PRIO[32..63] at 0x300 + 4*(id - 32): the id is {1, word index}
+  logic [5:0]  prio_hi_id;
+  assign prio_hi_id = {1'b1, tl_addr[6:2]};
 
   logic [31:0] rsp_rdata;
   logic        rsp_error;
@@ -272,14 +289,26 @@ module rv_plic_lite
               tl_rdata = {29'b0, prio[tl_addr[6:2]]};
             end
           end else if (tl_addr[11:0] == ADDR_PENDING[11:0]) begin
-            tl_rdata = pending;
+            tl_rdata = pending[31:0];
+          end else if (tl_addr[11:0] == ADDR_PENDING[11:0] + 12'h4) begin
+            tl_rdata = pending[63:32];
           end else begin
             tl_err = 1'b1;
           end
         end
-        12'h100: tl_rdata = enable;
+        12'h100: tl_rdata = enable[31:0];
+        12'h104: tl_rdata = enable[63:32];
         12'h200: tl_rdata = {29'b0, threshold};
-        12'h204: tl_rdata = claim_ok ? {27'b0, best_id} : 32'b0;
+        12'h204: tl_rdata = claim_ok ? 32'(best_id) : 32'b0;
+        12'h3??: begin
+          if (tl_addr[11:0] <= ADDR_PRIO_HI_END[11:0]) begin
+            if (32'(prio_hi_id) < NUM_SOURCES) begin
+              tl_rdata = {29'b0, prio[prio_hi_id]};
+            end
+          end else begin
+            tl_err = 1'b1;
+          end
+        end
         default: tl_err = 1'b1;
       endcase
     end
@@ -311,14 +340,23 @@ module rv_plic_lite
             end
           end
           // PENDING (0x080) is read-only — writes are silently ignored
-          12'h100: enable    <= (enable & ~tl_wmask) | (tl_wdata & tl_wmask);
+          12'h100: enable[31:0]  <= ((enable[31:0] & ~tl_wmask) | (tl_wdata & tl_wmask))
+                                    & SrcMask[31:0];
+          12'h104: enable[63:32] <= ((enable[63:32] & ~tl_wmask) | (tl_wdata & tl_wmask))
+                                    & SrcMask[63:32];
           12'h200: if (tl_mask[0]) threshold <= tl_wdata[2:0];
           12'h204: begin
             // Complete: clear claimed bit for the written source ID. Compare
             // the whole word: NUM_SOURCES can be 32, which does not fit in
             // five bits, and an out-of-range ID must not alias a real source.
             if (tl_mask[0] && ((tl_wdata & tl_wmask) < NUM_SOURCES)) begin
-              claimed[tl_wdata[4:0]] <= 1'b0;
+              claimed[tl_wdata[5:0]] <= 1'b0;
+            end
+          end
+          12'h3??: begin
+            if ((tl_addr[11:0] <= ADDR_PRIO_HI_END[11:0]) && tl_mask[0]
+                && (32'(prio_hi_id) < NUM_SOURCES)) begin
+              prio[prio_hi_id] <= tl_wdata[2:0];
             end
           end
           default: ; // ignore
@@ -332,8 +370,8 @@ module rv_plic_lite
   // ---------------------------------------------------------------------------
   // synthesis translate_off
   initial begin
-    assert (NUM_SOURCES > 0 && NUM_SOURCES <= 32)
-      else $fatal(1, "NUM_SOURCES must be in [1,32]");
+    assert (NUM_SOURCES > 0 && NUM_SOURCES <= 64)
+      else $fatal(1, "NUM_SOURCES must be in [1,64]");
   end
   // synthesis translate_on
 
